@@ -1,1 +1,30 @@
 @import "tailwindcss";
+
+@theme {
+  --color-cream: #fffbf0;
+
+  --color-leaf-50: #f0fdf4;
+  --color-leaf-100: #dcfce7;
+  --color-leaf-500: #22a85a;
+  --color-leaf-600: #178a48;
+  --color-leaf-700: #12703b;
+  --color-leaf-900: #0b3d22;
+
+  --color-wheat-100: #fef3c7;
+  --color-wheat-400: #fbbf24;
+  --color-wheat-500: #f59e0b;
+  --color-wheat-600: #d97706;
+
+  --color-soil-100: #f3e9e0;
+  --color-soil-600: #8a5a3b;
+  --color-soil-800: #4a2f1d;
+
+  --color-sky-100: #e0f2fe;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+}
+
+body {
+  background-color: var(--color-cream);
+  color: var(--color-soil-800);
+}
