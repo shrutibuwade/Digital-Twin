@@ -27,4 +27,12 @@ public class UserRepository {
                 "INSERT INTO users (full_name, email, password_hash) VALUES (?, ?, ?)",
                 fullName, email, passwordHash);
     }
+
+    public String findPasswordHashByEmail(String email) {
+        List<String> hashes = jdbcTemplate.queryForList(
+                "SELECT password_hash FROM users WHERE email = ?",
+                String.class,
+                email);
+        return hashes.isEmpty() ? null : hashes.get(0);
+    }
 }
