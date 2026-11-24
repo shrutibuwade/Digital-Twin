@@ -35,4 +35,12 @@ public class UserRepository {
                 email);
         return hashes.isEmpty() ? null : hashes.get(0);
     }
+
+    public Long findIdByEmail(String email) {
+        List<Long> ids = jdbcTemplate.queryForList(
+                "SELECT id FROM users WHERE email = ?",
+                Long.class,
+                email);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
 }
