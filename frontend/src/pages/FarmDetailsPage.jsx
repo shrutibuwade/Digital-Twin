@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+
+const CROPS = [
+  ['wheat', 'Wheat'],
+  ['gram', 'Gram (Chickpea)'],
+  ['soybean', 'Soybean'],
+  ['maize', 'Maize'],
+  ['cotton', 'Cotton'],
+]
+const SOILS = [
+  ['loamy', 'Loamy'],
+  ['black_cotton', 'Black cotton soil'],
+  ['clay', 'Clay'],
+  ['sandy', 'Sandy'],
+  ['red', 'Red soil'],
+]
+const IRRIGATION = [
+  ['canal', 'Canal'],
+  ['borewell', 'Borewell'],
+  ['drip', 'Drip'],
+  ['rainfed', 'Rainfed'],
+]
+
+const fieldClass = 'mb-4 w-full rounded border border-soil-600 p-2'
+const labelClass = 'mb-1 block text-sm font-medium text-soil-800'
+
+export default function FarmDetailsPage() {
+  const { farmId } = useParams()
+  const navigate = useNavigate()
+  const [crop, setCrop] = useState(null)
+  const [loaded, setLoaded] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [cropType, setCropType] = useState('wheat')
+  const [sowingDate, setSowingDate] = useState('')
+  const [soilType, setSoilType] = useState('loamy')
+  const [irrigationType, setIrrigationType] = useState('canal')
+  const [message, setMessage] = useState('')
+
+  const today = new Date().toISOString().slice(0, 10)
+
+  const loadCrop = useCallback(async () => {
+    const token = localStorage.getItem('token')
+    try {
+      const response = await fetch(`/api/farms/${farmId}/crop`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (response.status === 401) {
+        localStorage.removeItem('token')
+        navigate('/login')
+        return
+      }
+      if (response.status === 404) {
+        setMessage('Farm not found.')
+        setLoaded(true)
+        return
+      }
+      const data = await response.json()
+      setCrop(data.cropType ? data : null)
+      setLoaded(true)
+    } catch {
+      setMessage('Cannot reach the server. Is Java running?')
+    }
+  }, [farmId, navigate])
+
+  useEffect(() => {
+    loadCrop()
+  }, [loadCrop])
+
+  async function handleSave(event) {
+    event.preventDefault()
+    setMessage('Saving...')
+    try {
+      const token = localStorage.getItem('token')
+      const response = await fetch(`/api/farms/${farmId}/crop`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ cropType, sowingDate, soilType, irrigationType }),
+      })
+      const data = await response.json()
+      if (response.ok) {
+        setMessage('')
+        setEditing(false)
+        loadCrop()
+      } else {
+        setMessage(data.error || 'Could not save the crop')
+      }
+    } catch {
+      setMessage('Cannot reach the server. Is Java running?')
+    }
+  }
+
+  const showForm = loaded && (editing || !crop)
+
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between bg-leaf-700 px-6 py-4 text-white shadow">
+        <h1 className="text-2xl font-bold">
+          Krishi<span className="text-wheat-400">Mitra</span>
+        </h1>
+        <Link to="/dashboard" className="text-sm text-leaf-100 underline">
+          Back to dashboard
+        </Link>
+      </header>
+
+      <main className="mx-auto max-w-xl p-6">
+        <h2 className="mb-4 text-2xl font-bold text-leaf-900">Farm crop</h2>
+
+        {!loaded && !message && <p className="text-soil-600">Loading...</p>}
+
+        {loaded && crop && !editing && (
+          <div className="mb-4 rounded-xl border-l-4 border-leaf-500 bg-white p-5 shadow-sm">
+            <p className="text-xl font-bold text-leaf-900">🌾 {crop.cropName}</p>
+            <p className="mt-2 text-soil-800">
+              Day {crop.ageDays} since sowing ({crop.sowingDate})
+            </p>
+            <p className="text-soil-800">
+              Stage: <strong>{crop.stage}</strong> (day {crop.dayInStage} of {crop.stageLengthDays})
+              {crop.pastMaturity && ' - past typical maturity'}
+            </p>
+            <p className="text-soil-800">Expected harvest: {crop.expectedHarvestDate}</p>
+            <p className="text-soil-600">
+              Soil: {crop.soilType} | Irrigation: {crop.irrigationType}
+            </p>
+            <p className="mt-2 text-xs text-soil-600">{crop.note}</p>
+            <button
+              onClick={() => setEditing(true)}
+              className="mt-3 rounded bg-wheat-500 px-3 py-1 text-sm font-semibold text-soil-800 hover:bg-wheat-400"
+            >
+              Change crop
+            </button>
+          </div>
+        )}
+
+        {showForm && (
+          <form onSubmit={handleSave} className="rounded-xl bg-white p-5 shadow-sm">
+            <label className={labelClass}>Crop</label>
+            <select className={fieldClass} value={cropType} onChange={(e) => setCropType(e.target.value)}>
+              {CROPS.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+
+            <label className={labelClass}>Sowing date</label>
+            <input
+              type="date"
+              className={fieldClass}
+              value={sowingDate}
+              max={today}
+              onChange={(e) => setSowingDate(e.target.value)}
+              required
+            />
+
+            <label className={labelClass}>Soil type</label>
+            <select className={fieldClass} value={soilType} onChange={(e) => setSoilType(e.target.value)}>
+              {SOILS.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+
+            <label className={labelClass}>Irrigation</label>
+            <select
+              className={fieldClass}
+              value={irrigationType}
+              onChange={(e) => setIrrigationType(e.target.value)}
+            >
+              {IRRIGATION.map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+
+            <button
+              type="submit"
+              className="rounded bg-leaf-600 px-4 py-2 font-semibold text-white hover:bg-leaf-700"
+            >
+              Save crop
+            </button>
+            {crop && (
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                className="ml-3 text-sm text-soil-600 underline"
+              >
+                Cancel
+              </button>
+            )}
+          </form>
+        )}
+
+        {message && <p className="mt-4 text-sm text-soil-600">{message}</p>}
+      </main>
+    </div>
+  )
+}

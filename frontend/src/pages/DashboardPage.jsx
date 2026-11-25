@@ -90,7 +90,11 @@ export default function DashboardPage() {
         {farms.length > 0 && (
           <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {farms.map((farm) => (
-              <div key={farm.id} className="rounded-xl border-l-4 border-leaf-500 bg-white p-4 shadow-sm">
+                            <Link
+                key={farm.id}
+                to={`/farms/${farm.id}`}
+                className="block rounded-xl border-l-4 border-leaf-500 bg-white p-4 shadow-sm hover:shadow-md"
+              >
                 <p className="text-lg font-bold text-leaf-900">🌾 {farm.name}</p>
                 <p className="text-sm text-soil-600">
                   {Number(farm.areaHectares).toFixed(2)} hectares (
@@ -99,7 +103,7 @@ export default function DashboardPage() {
                 <p className="mt-1 text-xs text-soil-600">
                   Location: {Number(farm.centroidLat).toFixed(4)}, {Number(farm.centroidLon).toFixed(4)}
                 </p>
-              </div>
+               </Link>        
             ))}
           </div>
         )}

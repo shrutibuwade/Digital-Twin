@@ -4,6 +4,7 @@ import DashboardPage from './pages/DashboardPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import AddFarmPage from './pages/AddFarmPage'
+import FarmDetailsPage from './pages/FarmDetailsPage'
 
 export default function App() {
   return (
@@ -24,6 +25,14 @@ export default function App() {
           element={
             <ProtectedRoute>
               <AddFarmPage />
+            </ProtectedRoute>
+          }
+        />
+                <Route
+          path="/farms/:farmId"
+          element={
+            <ProtectedRoute>
+              <FarmDetailsPage />
             </ProtectedRoute>
           }
         />
