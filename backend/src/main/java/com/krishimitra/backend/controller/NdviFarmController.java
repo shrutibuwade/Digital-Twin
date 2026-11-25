@@ -92,6 +92,51 @@ public class NdviFarmController {
         }
     }
 
+        @SuppressWarnings("unchecked")
+    @PostMapping("/backfill")
+    public ResponseEntity<?> backfill(@PathVariable long farmId, Authentication authentication) {
+        Long userId = userRepository.findIdByEmail(authentication.getName());
+        if (userId == null) {
+            return ResponseEntity.status(401).body(Map.of("error", "Unknown user"));
+        }
+        List<Map<String, Object>> rows = farmRepository.findBoundary(farmId, userId);
+        if (rows.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("error", "Farm not found"));
+        }
+
+        try {
+            List<List<Double>> corners = parseCorners((String) rows.get(0).get("boundary"));
+
+            Map<String, Object> result = aiClient.post()
+                    .uri("/ndvi/farm/history")
+                    .body(Map.of("corners", corners))
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<Map<String, Object>>() {});
+
+            if (result == null || result.get("observations") == null) {
+                return ResponseEntity.status(503).body(Map.of("error", "Satellite service unavailable"));
+            }
+
+            List<Map<String, Object>> observations = (List<Map<String, Object>>) result.get("observations");
+            for (Map<String, Object> obs : observations) {
+                ndviRecordRepository.upsert(farmId,
+                        LocalDate.parse((String) obs.get("observationDate")),
+                        (String) obs.get("sceneId"),
+                        ((Number) obs.get("sceneCloudPercent")).doubleValue(),
+                        ((Number) obs.get("pixelsInFarm")).intValue(),
+                        ((Number) obs.get("pixelsUsed")).intValue(),
+                        ((Number) obs.get("ndviMean")).doubleValue(),
+                        ((Number) obs.get("ndviMin")).doubleValue(),
+                        ((Number) obs.get("ndviMax")).doubleValue(),
+                        ((Number) obs.get("ndviStd")).doubleValue());
+            }
+            return ResponseEntity.ok(Map.of("stored", observations.size()));
+        } catch (Exception e) {
+            log.error("NDVI backfill failed: {}", e.getMessage());
+            return ResponseEntity.status(503).body(Map.of("error", "Satellite service unavailable"));
+        }
+    }
+
     @GetMapping
     public ResponseEntity<?> history(@PathVariable long farmId, Authentication authentication) {
         Long userId = userRepository.findIdByEmail(authentication.getName());
