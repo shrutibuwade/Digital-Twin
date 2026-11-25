@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 
 const cards = [
   { title: 'Crop Health', icon: '🌱', style: 'bg-leaf-100 border-leaf-500' },
@@ -8,20 +8,41 @@ const cards = [
   { title: 'Estimated Yield', icon: '🌾', style: 'bg-soil-100 border-soil-600' },
 ]
 
+const HECTARES_PER_ACRE = 0.404686
+
 export default function DashboardPage() {
   const [email, setEmail] = useState('')
+  const [farms, setFarms] = useState([])
+  const [farmsLoaded, setFarmsLoaded] = useState(false)
   const navigate = useNavigate()
 
-    useEffect(() => {
+  useEffect(() => {
     const token = localStorage.getItem('token')
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
+    const headers = { Authorization: `Bearer ${token}` }
+
+    function handleExpired() {
+      localStorage.removeItem('token')
+      navigate('/login')
+    }
+
+    fetch('/api/me', { headers })
       .then(async (response) => {
         if (response.ok) {
           const data = await response.json()
           setEmail(data.email)
         } else if (response.status === 401) {
-          localStorage.removeItem('token')
-          navigate('/login')
+          handleExpired()
+        }
+      })
+      .catch(() => {})
+
+    fetch('/api/farms', { headers })
+      .then(async (response) => {
+        if (response.ok) {
+          setFarms(await response.json())
+          setFarmsLoaded(true)
+        } else if (response.status === 401) {
+          handleExpired()
         }
       })
       .catch(() => {})
@@ -50,10 +71,38 @@ export default function DashboardPage() {
       </header>
 
       <main className="mx-auto max-w-5xl p-6">
-        <h2 className="mb-1 text-2xl font-bold text-leaf-900">Your farm dashboard</h2>
-        <p className="mb-6 text-soil-600">
-          No farm added yet. We build farms and the map in the next steps.
-        </p>
+        <div className="mb-6 flex items-center justify-between">
+          <div>
+            <h2 className="text-2xl font-bold text-leaf-900">Your farm dashboard</h2>
+            <p className="text-soil-600">
+              {farmsLoaded && farms.length === 0 && 'No farm added yet.'}
+              {farms.length > 0 && `You have ${farms.length} farm${farms.length > 1 ? 's' : ''}.`}
+            </p>
+          </div>
+          <Link
+            to="/farms/new"
+            className="rounded bg-leaf-600 px-4 py-2 text-sm font-semibold text-white hover:bg-leaf-700"
+          >
+            + Add farm
+          </Link>
+        </div>
+
+        {farms.length > 0 && (
+          <div className="mb-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {farms.map((farm) => (
+              <div key={farm.id} className="rounded-xl border-l-4 border-leaf-500 bg-white p-4 shadow-sm">
+                <p className="text-lg font-bold text-leaf-900">🌾 {farm.name}</p>
+                <p className="text-sm text-soil-600">
+                  {Number(farm.areaHectares).toFixed(2)} hectares (
+                  {(Number(farm.areaHectares) / HECTARES_PER_ACRE).toFixed(2)} acres)
+                </p>
+                <p className="mt-1 text-xs text-soil-600">
+                  Location: {Number(farm.centroidLat).toFixed(4)}, {Number(farm.centroidLon).toFixed(4)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {cards.map((card) => (

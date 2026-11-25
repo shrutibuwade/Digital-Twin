@@ -1,5 +1,8 @@
 package com.krishimitra.backend.repository;
 
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -18,5 +21,13 @@ public class FarmRepository {
                 "INSERT INTO farms (user_id, name, boundary_geojson, area_hectares, centroid_lat, centroid_lon) "
                         + "VALUES (?, ?, ?, ?, ?, ?)",
                 userId, name, boundaryJson, areaHectares, centroidLat, centroidLon);
+    }
+
+    public List<Map<String, Object>> findByUserId(long userId) {
+        return jdbcTemplate.queryForList(
+                "SELECT id, name, area_hectares AS areaHectares, "
+                        + "centroid_lat AS centroidLat, centroid_lon AS centroidLon "
+                        + "FROM farms WHERE user_id = ? ORDER BY created_at DESC",
+                userId);
     }
 }

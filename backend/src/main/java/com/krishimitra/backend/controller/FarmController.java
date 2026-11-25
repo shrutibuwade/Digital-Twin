@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -69,6 +70,15 @@ public class FarmController {
                 "areaHectares", Math.round(area * 10000.0) / 10000.0));
     }
 
+        @GetMapping
+    public ResponseEntity<?> list(Authentication authentication) {
+        Long userId = userRepository.findIdByEmail(authentication.getName());
+        if (userId == null) {
+            return ResponseEntity.status(401).body(Map.of("error", "Unknown user"));
+        }
+        return ResponseEntity.ok(farmRepository.findByUserId(userId));
+    }
+    
     private boolean isValidPoint(List<Double> point) {
         return point != null && point.size() == 2
                 && point.get(0) != null && point.get(1) != null
