@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
+import org.springframework.web.bind.annotation.PathVariable;
 import com.krishimitra.backend.dto.CreateFarmRequest;
 import com.krishimitra.backend.repository.FarmRepository;
 import com.krishimitra.backend.repository.UserRepository;
@@ -77,6 +77,19 @@ public class FarmController {
             return ResponseEntity.status(401).body(Map.of("error", "Unknown user"));
         }
         return ResponseEntity.ok(farmRepository.findByUserId(userId));
+    }
+
+        @GetMapping("/{farmId}")
+    public ResponseEntity<?> one(@PathVariable long farmId, Authentication authentication) {
+        Long userId = userRepository.findIdByEmail(authentication.getName());
+        if (userId == null) {
+            return ResponseEntity.status(401).body(Map.of("error", "Unknown user"));
+        }
+        List<Map<String, Object>> rows = farmRepository.findOne(farmId, userId);
+        if (rows.isEmpty()) {
+            return ResponseEntity.status(404).body(Map.of("error", "Farm not found"));
+        }
+        return ResponseEntity.ok(rows.get(0));
     }
     
     private boolean isValidPoint(List<Double> point) {

@@ -212,6 +212,10 @@ export default function FarmDetailsPage() {
           Open what-if simulation →
         </Link>
 
+                <Link to={`/farms/${farmId}/twin`} className="mb-4 ml-4 inline-block text-sm font-semibold text-leaf-600 underline">
+          Open 3D digital twin →
+        </Link>
+
         {!loaded && !message && <p className="text-soil-600">Loading...</p>}
 
         {loaded && crop && !editing && (

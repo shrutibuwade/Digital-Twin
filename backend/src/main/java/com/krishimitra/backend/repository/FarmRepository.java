@@ -47,4 +47,13 @@ public class FarmRepository {
                 "SELECT CAST(boundary_geojson AS CHAR) AS boundary FROM farms WHERE id = ? AND user_id = ?",
                 farmId, userId);
     }
+
+        public List<Map<String, Object>> findOne(long farmId, long userId) {
+        return jdbcTemplate.queryForList(
+                "SELECT id, name, area_hectares AS areaHectares, "
+                        + "centroid_lat AS centroidLat, centroid_lon AS centroidLon, "
+                        + "CAST(boundary_geojson AS CHAR) AS boundary "
+                        + "FROM farms WHERE id = ? AND user_id = ?",
+                farmId, userId);
+    }
 }
