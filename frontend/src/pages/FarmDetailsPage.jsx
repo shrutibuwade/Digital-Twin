@@ -42,6 +42,7 @@ export default function FarmDetailsPage() {
   const [ndviHistory, setNdviHistory] = useState([])
   const [ndviMessage, setNdviMessage] = useState('')
   const [ndviBusy, setNdviBusy] = useState(false)
+  const [health, setHealth] = useState(null)
 
   const today = new Date().toISOString().slice(0, 10)
 
@@ -97,6 +98,18 @@ export default function FarmDetailsPage() {
     }
   }, [farmId])
 
+  const loadHealth = useCallback(async () => {
+    const token = localStorage.getItem('token')
+    try {
+      const response = await fetch(`/api/farms/${farmId}/health`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (response.ok) setHealth(await response.json())
+    } catch {
+      // health is optional; the other sections still work
+    }
+  }, [farmId])
+
   async function refreshNdvi() {
     setNdviBusy(true)
     setNdviMessage('Reading satellite data... this can take up to a minute.')
@@ -110,8 +123,32 @@ export default function FarmDetailsPage() {
       if (response.ok && data.status === 'ok') {
         setNdviMessage('')
         loadNdvi()
+        loadHealth()
       } else if (response.ok) {
         setNdviMessage(data.note || 'No clear satellite observation available.')
+      } else {
+        setNdviMessage(data.error || 'Satellite data is unavailable right now.')
+      }
+    } catch {
+      setNdviMessage('Cannot reach the server.')
+    }
+    setNdviBusy(false)
+  }
+
+  async function loadNdviHistory() {
+    setNdviBusy(true)
+    setNdviMessage('Reading several satellite passes... this can take up to 3 minutes.')
+    try {
+      const token = localStorage.getItem('token')
+      const response = await fetch(`/api/farms/${farmId}/ndvi/backfill`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await response.json()
+      if (response.ok) {
+        setNdviMessage(`Loaded ${data.stored} observations.`)
+        loadNdvi()
+        loadHealth()
       } else {
         setNdviMessage(data.error || 'Satellite data is unavailable right now.')
       }
@@ -125,29 +162,8 @@ export default function FarmDetailsPage() {
     loadCrop()
     loadWeather()
     loadNdvi()
-  }, [loadCrop, loadWeather, loadNdvi])
-
-    async function loadNdviHistory() {
-    setNdviBusy(true)
-    setNdviMessage('Reading several satellite passes... this can take up to 3 minutes.')
-    try {
-      const token = localStorage.getItem('token')
-      const response = await fetch(`/api/farms/${farmId}/ndvi/backfill`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = await response.json()
-      if (response.ok) {
-        setNdviMessage(`Loaded ${data.stored} observations.`)
-        loadNdvi()
-      } else {
-        setNdviMessage(data.error || 'Satellite data is unavailable right now.')
-      }
-    } catch {
-      setNdviMessage('Cannot reach the server.')
-    }
-    setNdviBusy(false)
-  }
+    loadHealth()
+  }, [loadCrop, loadWeather, loadNdvi, loadHealth])
 
   async function handleSave(event) {
     event.preventDefault()
@@ -167,6 +183,7 @@ export default function FarmDetailsPage() {
         setMessage('')
         setEditing(false)
         loadCrop()
+        loadHealth()
       } else {
         setMessage(data.error || 'Could not save the crop')
       }
@@ -273,6 +290,24 @@ export default function FarmDetailsPage() {
           </form>
         )}
 
+        {health && health.score != null && (
+          <div className="mb-4 mt-4 rounded-xl border-l-4 border-leaf-500 bg-leaf-100 p-5 shadow-sm">
+            <p className="text-3xl font-bold">Crop health {health.score}/100</p>
+            <p className="text-soil-800">
+              Status: <strong>{health.category}</strong> · stage {health.stage}
+            </p>
+            <ul className="mt-2 text-sm text-soil-800">
+              {health.factors.map((f) => (
+                <li key={f.name}>
+                  <strong>{f.name}</strong>:{' '}
+                  {f.earned == null ? 'not scored' : `${f.earned.toFixed(1)} / ${f.weight}`} — {f.explanation}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-soil-600">{health.note}</p>
+          </div>
+        )}
+
         <h2 className="mb-3 mt-8 text-2xl font-bold text-leaf-900">Satellite NDVI</h2>
         {latestNdvi && (
           <div className="mb-4 rounded-xl border-l-4 border-wheat-500 bg-wheat-100 p-5 shadow-sm">
@@ -309,15 +344,13 @@ export default function FarmDetailsPage() {
         >
           {ndviBusy ? 'Reading satellite...' : 'Refresh from satellite'}
         </button>
-
-                     <button
-       onClick={loadNdviHistory}
-       disabled={ndviBusy}
-       className="ml-3 rounded bg-wheat-500 px-4 py-2 text-sm font-semibold text-soil-800 hover:bg-wheat-400 disabled:opacity-50"
-     >
-       Load history
-     </button>
-
+        <button
+          onClick={loadNdviHistory}
+          disabled={ndviBusy}
+          className="ml-3 rounded bg-wheat-500 px-4 py-2 text-sm font-semibold text-soil-800 hover:bg-wheat-400 disabled:opacity-50"
+        >
+          Load history
+        </button>
         {ndviMessage && <p className="mt-2 text-sm text-soil-600">{ndviMessage}</p>}
 
         <h2 className="mb-3 mt-8 text-2xl font-bold text-leaf-900">Weather</h2>
