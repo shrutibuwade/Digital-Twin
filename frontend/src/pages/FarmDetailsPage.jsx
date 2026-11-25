@@ -208,6 +208,9 @@ export default function FarmDetailsPage() {
 
       <main className="mx-auto max-w-xl p-6">
         <h2 className="mb-4 text-2xl font-bold text-leaf-900">Farm crop</h2>
+                <Link to={`/farms/${farmId}/simulate`} className="mb-4 inline-block text-sm font-semibold text-leaf-600 underline">
+          Open what-if simulation →
+        </Link>
 
         {!loaded && !message && <p className="text-soil-600">Loading...</p>}
 

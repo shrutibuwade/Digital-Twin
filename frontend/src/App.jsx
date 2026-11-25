@@ -1,10 +1,15 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import ProtectedRoute from './components/ProtectedRoute'
+import AddFarmPage from './pages/AddFarmPage'
 import DashboardPage from './pages/DashboardPage'
+import FarmDetailsPage from './pages/FarmDetailsPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
-import AddFarmPage from './pages/AddFarmPage'
-import FarmDetailsPage from './pages/FarmDetailsPage'
+import SimulationPage from './pages/SimulationPage'
+
+function guarded(page) {
+  return <ProtectedRoute>{page}</ProtectedRoute>
+}
 
 export default function App() {
   return (
@@ -12,30 +17,10 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route
-          path="/dashboard"
-          element={
-            <ProtectedRoute>
-              <DashboardPage />
-            </ProtectedRoute>
-          }
-        />
-                <Route
-          path="/farms/new"
-          element={
-            <ProtectedRoute>
-              <AddFarmPage />
-            </ProtectedRoute>
-          }
-        />
-                <Route
-          path="/farms/:farmId"
-          element={
-            <ProtectedRoute>
-              <FarmDetailsPage />
-            </ProtectedRoute>
-          }
-        />
+        <Route path="/dashboard" element={guarded(<DashboardPage />)} />
+        <Route path="/farms/new" element={guarded(<AddFarmPage />)} />
+        <Route path="/farms/:farmId/simulate" element={guarded(<SimulationPage />)} />
+        <Route path="/farms/:farmId" element={guarded(<FarmDetailsPage />)} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </BrowserRouter>
