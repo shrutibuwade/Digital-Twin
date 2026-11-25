@@ -30,4 +30,10 @@ public class FarmRepository {
                         + "FROM farms WHERE user_id = ? ORDER BY created_at DESC",
                 userId);
     }
+        public boolean existsForUser(long farmId, long userId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM farms WHERE id = ? AND user_id = ?",
+                Integer.class, farmId, userId);
+        return count != null && count > 0;
+    }
 }
