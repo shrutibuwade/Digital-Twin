@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -19,6 +19,58 @@ function toLocalMetres(corners) {
   const zs = points.map((p) => p.z)
   const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs))
   return { points, size }
+}
+
+const MAX_MARKERS = 4000
+const MARKER_SPACING_M = 1.5
+
+function insidePolygon(x, z, pts) {
+  let inside = false
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i]
+    const b = pts[j]
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside
+  }
+  return inside
+}
+
+function Plants({ points }) {
+  const positions = useMemo(() => {
+    const xs = points.map((p) => p.x)
+    const zs = points.map((p) => p.z)
+    let spacing = MARKER_SPACING_M
+    const list = []
+    // widen spacing until the sample fits under the cap
+    for (let attempt = 0; attempt < 10; attempt++) {
+      list.length = 0
+      for (let x = Math.min(...xs); x <= Math.max(...xs); x += spacing) {
+        for (let z = Math.min(...zs); z <= Math.max(...zs); z += spacing) {
+          if (insidePolygon(x, z, points)) list.push([x, z])
+        }
+      }
+      if (list.length <= MAX_MARKERS) break
+      spacing *= 1.3
+    }
+    return list
+  }, [points])
+
+  const ref = useRef()
+  useLayoutEffect(() => {
+    const dummy = new THREE.Object3D()
+    positions.forEach(([x, z], i) => {
+      dummy.position.set(x, 0.3, z)
+      dummy.updateMatrix()
+      ref.current.setMatrixAt(i, dummy.matrix)
+    })
+    ref.current.instanceMatrix.needsUpdate = true
+  }, [positions])
+
+  return (
+    <instancedMesh ref={ref} args={[null, null, positions.length]} key={positions.length}>
+      <coneGeometry args={[0.25, 0.6, 5]} />
+      <meshStandardMaterial color="#12703b" />
+    </instancedMesh>
+  )
 }
 
 function FarmShape({ points }) {
@@ -111,12 +163,16 @@ export default function TwinPage() {
                   <meshStandardMaterial color="#8a5a3b" />
                 </mesh>
                 <FarmShape points={local.points} />
+                                <Plants points={local.points} />
                 <OrbitControls maxPolarAngle={Math.PI / 2.1} />
               </Canvas>
             </div>
             <p className="mt-2 text-xs text-soil-600">
               Farm area {Number(farm.areaHectares).toFixed(2)} ha · about {local.size.toFixed(0)} m across.
               This is a visualization of stored data, not a surveyed model.
+            </p>
+                        <p className="text-xs text-soil-600">
+              Real plant count would be far higher (wheat rows ~20 cm apart). Cones are a sample of at most 4000 markers.
             </p>
           </>
         )}
