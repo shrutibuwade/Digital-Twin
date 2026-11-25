@@ -1,0 +1,130 @@
+from datetime import date, timedelta
+
+import numpy as np
+import rasterio
+from pystac_client import Client
+from rasterio.enums import Resampling
+from rasterio.features import geometry_mask
+from rasterio.warp import transform_geom
+from rasterio.windows import Window, from_bounds
+
+STAC_URL = "https://earth-search.aws.element84.com/v1"
+MAX_SCENE_CLOUD = 20          # percent, whole-scene filter
+LOOKBACK_DAYS = 60
+CANDIDATE_SCENES = 8
+# SCL classes we accept: 4 = vegetation, 5 = not vegetated (bare soil).
+# Everything else (cloud, shadow, water, snow, nodata) is ignored.
+VALID_SCL_CLASSES = [4, 5]
+DEFAULT_SCALE = 0.0001
+
+
+def corners_to_geojson(corners):
+    """corners: [[lat, lon], ...] -> GeoJSON polygon (lon, lat order, closed)."""
+    ring = [[lon, lat] for lat, lon in corners]
+    ring.append(ring[0])
+    return {"type": "Polygon", "coordinates": [ring]}
+
+
+def band_scale_offset(item, asset_key):
+    """Read scale/offset from the scene metadata instead of assuming them."""
+    if item.properties.get("earthsearch:boa_offset_applied") is True:
+        offset_already_removed = True
+    else:
+        offset_already_removed = False
+    bands = item.assets[asset_key].extra_fields.get("raster:bands")
+    scale, offset = DEFAULT_SCALE, 0.0
+    if bands:
+        scale = bands[0].get("scale", DEFAULT_SCALE)
+        offset = bands[0].get("offset", 0.0)
+    if offset_already_removed:
+        offset = 0.0
+    return scale, offset
+
+
+def ndvi_from_arrays(red_dn, nir_dn, scl, inside, red_so, nir_so):
+    """Pure calculation (no internet), so it can be unit tested.
+
+    red_dn, nir_dn: raw digital numbers. scl: classification array.
+    inside: True where the pixel belongs to the farm polygon.
+    red_so, nir_so: (scale, offset) tuples.
+    Returns (ndvi_values_array, pixels_in_polygon, pixels_used).
+    """
+    red = red_dn * red_so[0] + red_so[1]
+    nir = nir_dn * nir_so[0] + nir_so[1]
+    usable = inside & np.isin(scl, VALID_SCL_CLASSES) & (red_dn > 0) & (nir_dn > 0)
+    denominator = nir + red
+    usable &= denominator > 0
+    ndvi = (nir[usable] - red[usable]) / denominator[usable]
+    return ndvi, int(inside.sum()), int(usable.sum())
+
+
+def _read_farm_arrays(item, geom_wgs84):
+    with rasterio.open(item.assets["red"].href) as src:
+        geom = transform_geom("EPSG:4326", src.crs, geom_wgs84)
+        xs = [p[0] for p in geom["coordinates"][0]]
+        ys = [p[1] for p in geom["coordinates"][0]]
+        row0, col0 = src.index(min(xs), max(ys))
+        row1, col1 = src.index(max(xs), min(ys))
+        window = Window(col0, row0, col1 - col0 + 1, row1 - row0 + 1)
+        red = src.read(1, window=window).astype("float64")
+        transform = src.window_transform(window)
+        bounds = src.window_bounds(window)
+
+    with rasterio.open(item.assets["nir"].href) as src:
+        nir = src.read(1, window=window).astype("float64")
+
+    with rasterio.open(item.assets["scl"].href) as src:
+        scl_window = from_bounds(*bounds, transform=src.transform)
+        scl = src.read(1, window=scl_window, out_shape=red.shape,
+                       resampling=Resampling.nearest)
+
+    # all_touched=True: small farms have few pixels, so partly covered pixels count.
+    inside = geometry_mask([geom], out_shape=red.shape, transform=transform,
+                           all_touched=True, invert=True)
+    return red, nir, scl, inside
+
+
+def farm_ndvi(corners):
+    """Latest clear observation for a farm polygon, or a reason why none exists."""
+    geom = corners_to_geojson(corners)
+    lons = [c[1] for c in corners]
+    lats = [c[0] for c in corners]
+    bbox = (min(lons), min(lats), max(lons), max(lats))
+
+    end = date.today()
+    start = end - timedelta(days=LOOKBACK_DAYS)
+    client = Client.open(STAC_URL)
+    search = client.search(
+        collections=["sentinel-2-l2a"],
+        bbox=bbox,
+        datetime=f"{start}/{end}",
+        query={"eo:cloud_cover": {"lt": MAX_SCENE_CLOUD}},
+        sortby=[{"field": "properties.datetime", "direction": "desc"}],
+        max_items=CANDIDATE_SCENES,
+    )
+
+    for item in search.items():
+        red, nir, scl, inside = _read_farm_arrays(item, geom)
+        ndvi, total_px, used_px = ndvi_from_arrays(
+            red, nir, scl, inside,
+            band_scale_offset(item, "red"), band_scale_offset(item, "nir"))
+        if used_px == 0:
+            continue  # all pixels cloudy/masked in this scene, try an older one
+        return {
+            "status": "ok",
+            "source": "Sentinel-2 L2A (ESA), via Element 84 Earth Search",
+            "sceneId": item.id,
+            "observationDate": str(item.datetime.date()),
+            "sceneCloudPercent": round(item.properties.get("eo:cloud_cover", 0), 2),
+            "pixelsInFarm": total_px,
+            "pixelsUsed": used_px,
+            "ndviMean": round(float(ndvi.mean()), 4),
+            "ndviMin": round(float(ndvi.min()), 4),
+            "ndviMax": round(float(ndvi.max()), 4),
+            "ndviStd": round(float(ndvi.std()), 4),
+            "lowPixelWarning": used_px < 30,
+            "note": "Latest clear observation, not live. 10 m pixels; small farms give rough values.",
+        }
+
+    return {"status": "no_clear_observation",
+            "note": f"No usable clear Sentinel-2 observation in the last {LOOKBACK_DAYS} days."}
