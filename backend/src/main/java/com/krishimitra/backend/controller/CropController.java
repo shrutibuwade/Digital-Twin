@@ -6,6 +6,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import java.util.LinkedHashMap;
+
+import com.krishimitra.backend.service.CropStageService;
+import com.krishimitra.backend.service.CropStageService.CropState;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,13 +37,16 @@ public class CropController {
     private final CropCycleRepository cropCycleRepository;
     private final FarmRepository farmRepository;
     private final UserRepository userRepository;
+    private final CropStageService cropStageService;
 
-    public CropController(CropConfig cropConfig, CropCycleRepository cropCycleRepository,
-                          FarmRepository farmRepository, UserRepository userRepository) {
+        public CropController(CropConfig cropConfig, CropCycleRepository cropCycleRepository,
+                          FarmRepository farmRepository, UserRepository userRepository,
+                          CropStageService cropStageService) {
         this.cropConfig = cropConfig;
         this.cropCycleRepository = cropCycleRepository;
         this.farmRepository = farmRepository;
         this.userRepository = userRepository;
+        this.cropStageService = cropStageService;
     }
 
     private boolean ownsFarm(long farmId, Authentication authentication) {
@@ -77,14 +85,32 @@ public class CropController {
         return ResponseEntity.status(201).body(Map.of("message", "Crop saved"));
     }
 
-    @GetMapping
+        @GetMapping
     public ResponseEntity<?> get(@PathVariable long farmId, Authentication authentication) {
         if (!ownsFarm(farmId, authentication)) {
             return ResponseEntity.status(404).body(Map.of("error", "Farm not found"));
         }
         List<Map<String, Object>> rows = cropCycleRepository.findLatestByFarm(farmId);
-        return rows.isEmpty()
-                ? ResponseEntity.ok(Map.of())
-                : ResponseEntity.ok(rows.get(0));
+        if (rows.isEmpty()) {
+            return ResponseEntity.ok(Map.of());
+        }
+
+        Map<String, Object> row = rows.get(0);
+        Map<String, Object> response = new LinkedHashMap<>(row);
+
+        CropConfig.Crop crop = cropConfig.find((String) row.get("cropType")).orElse(null);
+        if (crop != null) {
+            CropState state = cropStageService.calculate(
+                    crop, LocalDate.parse((String) row.get("sowingDate")), LocalDate.now());
+            response.put("cropName", crop.displayName());
+            response.put("ageDays", state.ageDays());
+            response.put("stage", state.stage());
+            response.put("dayInStage", state.dayInStage());
+            response.put("stageLengthDays", state.stageLengthDays());
+            response.put("expectedHarvestDate", state.expectedHarvestDate().toString());
+            response.put("pastMaturity", state.pastMaturity());
+            response.put("note", "Simplified model using typical stage lengths");
+        }
+        return ResponseEntity.ok(response);
     }
 }
