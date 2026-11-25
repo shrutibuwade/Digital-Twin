@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
 const CROPS = [
   ['wheat', 'Wheat'],
@@ -36,8 +37,11 @@ export default function FarmDetailsPage() {
   const [soilType, setSoilType] = useState('loamy')
   const [irrigationType, setIrrigationType] = useState('canal')
   const [message, setMessage] = useState('')
-    const [weather, setWeather] = useState(null)
+  const [weather, setWeather] = useState(null)
   const [weatherError, setWeatherError] = useState('')
+  const [ndviHistory, setNdviHistory] = useState([])
+  const [ndviMessage, setNdviMessage] = useState('')
+  const [ndviBusy, setNdviBusy] = useState(false)
 
   const today = new Date().toISOString().slice(0, 10)
 
@@ -65,7 +69,7 @@ export default function FarmDetailsPage() {
     }
   }, [farmId, navigate])
 
-    const loadWeather = useCallback(async () => {
+  const loadWeather = useCallback(async () => {
     const token = localStorage.getItem('token')
     try {
       const response = await fetch(`/api/farms/${farmId}/weather`, {
@@ -81,10 +85,47 @@ export default function FarmDetailsPage() {
     }
   }, [farmId])
 
-    useEffect(() => {
+  const loadNdvi = useCallback(async () => {
+    const token = localStorage.getItem('token')
+    try {
+      const response = await fetch(`/api/farms/${farmId}/ndvi`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (response.ok) setNdviHistory(await response.json())
+    } catch {
+      setNdviMessage('Cannot reach the server for NDVI.')
+    }
+  }, [farmId])
+
+  async function refreshNdvi() {
+    setNdviBusy(true)
+    setNdviMessage('Reading satellite data... this can take up to a minute.')
+    try {
+      const token = localStorage.getItem('token')
+      const response = await fetch(`/api/farms/${farmId}/ndvi/refresh`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await response.json()
+      if (response.ok && data.status === 'ok') {
+        setNdviMessage('')
+        loadNdvi()
+      } else if (response.ok) {
+        setNdviMessage(data.note || 'No clear satellite observation available.')
+      } else {
+        setNdviMessage(data.error || 'Satellite data is unavailable right now.')
+      }
+    } catch {
+      setNdviMessage('Cannot reach the server.')
+    }
+    setNdviBusy(false)
+  }
+
+  useEffect(() => {
     loadCrop()
     loadWeather()
-  }, [loadCrop, loadWeather])
+    loadNdvi()
+  }, [loadCrop, loadWeather, loadNdvi])
 
   async function handleSave(event) {
     event.preventDefault()
@@ -113,6 +154,7 @@ export default function FarmDetailsPage() {
   }
 
   const showForm = loaded && (editing || !crop)
+  const latestNdvi = ndviHistory.length > 0 ? ndviHistory[ndviHistory.length - 1] : null
 
   return (
     <div className="min-h-screen">
@@ -209,7 +251,45 @@ export default function FarmDetailsPage() {
           </form>
         )}
 
-                <h2 className="mb-3 mt-8 text-2xl font-bold text-leaf-900">Weather</h2>
+        <h2 className="mb-3 mt-8 text-2xl font-bold text-leaf-900">Satellite NDVI</h2>
+        {latestNdvi && (
+          <div className="mb-4 rounded-xl border-l-4 border-wheat-500 bg-wheat-100 p-5 shadow-sm">
+            <p className="text-3xl font-bold">NDVI {Number(latestNdvi.ndviMean).toFixed(2)}</p>
+            <p className="text-soil-800">
+              Observed on {latestNdvi.observationDate} (latest clear satellite pass, not live)
+            </p>
+            <p className="text-sm text-soil-600">
+              Range {Number(latestNdvi.ndviMin).toFixed(2)} to {Number(latestNdvi.ndviMax).toFixed(2)} ·{' '}
+              {latestNdvi.pixelsUsed} of {latestNdvi.pixelsInFarm} pixels used (10 m each)
+            </p>
+            <p className="mt-1 text-xs text-soil-600">
+              Source: {latestNdvi.source}. NDVI meaning depends on crop, growth stage and soil.
+            </p>
+          </div>
+        )}
+        {ndviHistory.length > 1 && (
+          <div className="mb-4 h-56 rounded-xl bg-white p-3 shadow-sm">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={ndviHistory.map((r) => ({ date: r.observationDate, ndvi: Number(r.ndviMean) }))}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="date" />
+                <YAxis domain={[0, 1]} />
+                <Tooltip />
+                <Line type="monotone" dataKey="ndvi" stroke="#12703b" strokeWidth={2} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+        <button
+          onClick={refreshNdvi}
+          disabled={ndviBusy}
+          className="rounded bg-leaf-600 px-4 py-2 text-sm font-semibold text-white hover:bg-leaf-700 disabled:opacity-50"
+        >
+          {ndviBusy ? 'Reading satellite...' : 'Refresh from satellite'}
+        </button>
+        {ndviMessage && <p className="mt-2 text-sm text-soil-600">{ndviMessage}</p>}
+
+        <h2 className="mb-3 mt-8 text-2xl font-bold text-leaf-900">Weather</h2>
         {weatherError && <p className="text-sm text-soil-600">{weatherError}</p>}
         {weather && weather.current && (
           <div className="mb-4 rounded-xl border-l-4 border-sky-500 bg-sky-100 p-5 shadow-sm">
