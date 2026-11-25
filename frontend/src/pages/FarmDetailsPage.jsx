@@ -36,6 +36,8 @@ export default function FarmDetailsPage() {
   const [soilType, setSoilType] = useState('loamy')
   const [irrigationType, setIrrigationType] = useState('canal')
   const [message, setMessage] = useState('')
+    const [weather, setWeather] = useState(null)
+  const [weatherError, setWeatherError] = useState('')
 
   const today = new Date().toISOString().slice(0, 10)
 
@@ -63,9 +65,26 @@ export default function FarmDetailsPage() {
     }
   }, [farmId, navigate])
 
-  useEffect(() => {
+    const loadWeather = useCallback(async () => {
+    const token = localStorage.getItem('token')
+    try {
+      const response = await fetch(`/api/farms/${farmId}/weather`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (response.ok) {
+        setWeather(await response.json())
+      } else {
+        setWeatherError('Weather is unavailable right now.')
+      }
+    } catch {
+      setWeatherError('Cannot reach the server for weather.')
+    }
+  }, [farmId])
+
+    useEffect(() => {
     loadCrop()
-  }, [loadCrop])
+    loadWeather()
+  }, [loadCrop, loadWeather])
 
   async function handleSave(event) {
     event.preventDefault()
@@ -188,6 +207,54 @@ export default function FarmDetailsPage() {
               </button>
             )}
           </form>
+        )}
+
+                <h2 className="mb-3 mt-8 text-2xl font-bold text-leaf-900">Weather</h2>
+        {weatherError && <p className="text-sm text-soil-600">{weatherError}</p>}
+        {weather && weather.current && (
+          <div className="mb-4 rounded-xl border-l-4 border-sky-500 bg-sky-100 p-5 shadow-sm">
+            <p className="text-3xl font-bold">{weather.current.temperature_2m} °C</p>
+            <p className="text-soil-800">
+              Humidity {weather.current.relative_humidity_2m}% · Wind {weather.current.wind_speed_10m} km/h ·
+              Rain now {weather.current.precipitation} mm
+            </p>
+            <p className="mt-1 text-xs text-soil-600">
+              Source: {weather.source} · reading time {weather.current.time}
+            </p>
+          </div>
+        )}
+        {weather && weather.daily && (
+          <div className="overflow-x-auto rounded-xl bg-white p-3 shadow-sm">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-soil-600">
+                  <th className="p-2">Date</th>
+                  <th className="p-2">Max °C</th>
+                  <th className="p-2">Min °C</th>
+                  <th className="p-2">Rain mm</th>
+                  <th className="p-2">ET₀ mm</th>
+                  <th className="p-2"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {weather.daily.time.map((date, i) => (
+                  <tr key={date} className="border-t border-soil-100">
+                    <td className="p-2">{date}</td>
+                    <td className="p-2">{weather.daily.temperature_2m_max[i]}</td>
+                    <td className="p-2">{weather.daily.temperature_2m_min[i]}</td>
+                    <td className="p-2">{weather.daily.precipitation_sum[i]}</td>
+                    <td className="p-2">{weather.daily.et0_fao_evapotranspiration[i]}</td>
+                    <td className="p-2 text-xs text-wheat-600">
+                      {date > new Date().toLocaleDateString('en-CA') ? 'forecast' : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-soil-600">
+              ET₀ = reference evapotranspiration (FAO-56), the water a reference crop can lose per day.
+            </p>
+          </div>
         )}
 
         {message && <p className="mt-4 text-sm text-soil-600">{message}</p>}
