@@ -36,4 +36,9 @@ public class FarmRepository {
                 Integer.class, farmId, userId);
         return count != null && count > 0;
     }
+        public List<Map<String, Object>> findCentroid(long farmId, long userId) {
+        return jdbcTemplate.queryForList(
+                "SELECT centroid_lat AS lat, centroid_lon AS lon FROM farms WHERE id = ? AND user_id = ?",
+                farmId, userId);
+    }
 }
