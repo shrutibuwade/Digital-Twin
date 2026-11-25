@@ -40,4 +40,11 @@ public class NdviRecordRepository {
                         + "FROM ndvi_records WHERE farm_id = ? ORDER BY observation_date",
                 farmId);
     }
+        /** Latest two observations, newest first. */
+    public List<Map<String, Object>> findLatestTwo(long farmId) {
+        return jdbcTemplate.queryForList(
+                "SELECT DATE_FORMAT(observation_date, '%Y-%m-%d') AS observationDate, ndvi_mean AS ndviMean "
+                        + "FROM ndvi_records WHERE farm_id = ? ORDER BY observation_date DESC LIMIT 2",
+                farmId);
+    }
 }
