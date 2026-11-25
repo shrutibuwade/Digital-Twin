@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, field_validator
 
 from app.ndvi.calculator import calculate_ndvi
-from app.ndvi.sentinel import farm_ndvi
+from app.ndvi.sentinel import farm_ndvi, farm_ndvi_history
 
 logger = logging.getLogger("krishimitra.ai")
 
@@ -51,3 +51,13 @@ def ndvi_farm(request: FarmRequest):
         raise HTTPException(status_code=503, detail="Satellite data unavailable")
     logger.info("NDVI status=%s", result.get("status"))
     return result
+
+@app.post("/ndvi/farm/history")
+def ndvi_farm_history(request: FarmRequest):
+    try:
+        observations = farm_ndvi_history(request.corners, days=60)
+    except Exception as error:
+        logger.error("Sentinel-2 history failed: %s", error)
+        raise HTTPException(status_code=503, detail="Satellite data unavailable")
+    logger.info("NDVI history observations=%d", len(observations))
+    return {"observations": observations}
