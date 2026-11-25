@@ -5,8 +5,29 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import * as THREE from 'three'
 
 const EARTH_RADIUS_M = 6371008.8
+const MAX_MARKERS = 4000
+const MARKER_SPACING_M = 1.5
 
-// [[lat, lon], ...] -> [{x, z}] in metres east/south of the centre, plus bounds
+const NDVI_STOPS = [
+  [0.2, '#8a5a3b'],
+  [0.4, '#e6c229'],
+  [0.6, '#7ac142'],
+  [0.8, '#0b6b2e'],
+]
+
+function ndviColour(value) {
+  if (value <= NDVI_STOPS[0][0]) return new THREE.Color(NDVI_STOPS[0][1])
+  for (let i = 1; i < NDVI_STOPS.length; i++) {
+    if (value <= NDVI_STOPS[i][0]) {
+      const [v0, c0] = NDVI_STOPS[i - 1]
+      const [v1, c1] = NDVI_STOPS[i]
+      return new THREE.Color(c0).lerp(new THREE.Color(c1), (value - v0) / (v1 - v0))
+    }
+  }
+  return new THREE.Color(NDVI_STOPS[NDVI_STOPS.length - 1][1])
+}
+
+// [[lat, lon], ...] -> [{x, z}] in metres east/south of the centre, plus size
 function toLocalMetres(corners) {
   const centreLat = corners.reduce((s, c) => s + c[0], 0) / corners.length
   const centreLon = corners.reduce((s, c) => s + c[1], 0) / corners.length
@@ -21,9 +42,6 @@ function toLocalMetres(corners) {
   return { points, size }
 }
 
-const MAX_MARKERS = 4000
-const MARKER_SPACING_M = 1.5
-
 function insidePolygon(x, z, pts) {
   let inside = false
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
@@ -34,13 +52,35 @@ function insidePolygon(x, z, pts) {
   return inside
 }
 
-function Plants({ points }) {
+function FarmShape({ points }) {
+  const geometry = useMemo(() => {
+    const shape = new THREE.Shape(points.map((p) => new THREE.Vector2(p.x, -p.z)))
+    return new THREE.ShapeGeometry(shape)
+  }, [points])
+
+  const outline = useMemo(() => {
+    const pts = [...points, points[0]].map((p) => new THREE.Vector3(p.x, 0.05, p.z))
+    return new THREE.BufferGeometry().setFromPoints(pts)
+  }, [points])
+
+  return (
+    <>
+      <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
+        <meshStandardMaterial color="#22a85a" side={THREE.DoubleSide} />
+      </mesh>
+      <line geometry={outline}>
+        <lineBasicMaterial color="#0b3d22" />
+      </line>
+    </>
+  )
+}
+
+function Plants({ points, ndvi }) {
   const positions = useMemo(() => {
     const xs = points.map((p) => p.x)
     const zs = points.map((p) => p.z)
     let spacing = MARKER_SPACING_M
     const list = []
-    // widen spacing until the sample fits under the cap
     for (let attempt = 0; attempt < 10; attempt++) {
       list.length = 0
       for (let x = Math.min(...xs); x <= Math.max(...xs); x += spacing) {
@@ -68,32 +108,8 @@ function Plants({ points }) {
   return (
     <instancedMesh ref={ref} args={[null, null, positions.length]} key={positions.length}>
       <coneGeometry args={[0.25, 0.6, 5]} />
-      <meshStandardMaterial color="#12703b" />
+      <meshStandardMaterial color={ndvi == null ? '#12703b' : ndviColour(ndvi)} />
     </instancedMesh>
-  )
-}
-
-function FarmShape({ points }) {
-  const geometry = useMemo(() => {
-    // Shape lives in the XY plane, so use (x, -z) and rotate flat afterwards
-    const shape = new THREE.Shape(points.map((p) => new THREE.Vector2(p.x, -p.z)))
-    return new THREE.ShapeGeometry(shape)
-  }, [points])
-
-  const outline = useMemo(() => {
-    const pts = [...points, points[0]].map((p) => new THREE.Vector3(p.x, 0.05, p.z))
-    return new THREE.BufferGeometry().setFromPoints(pts)
-  }, [points])
-
-  return (
-    <>
-      <mesh geometry={geometry} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-        <meshStandardMaterial color="#22a85a" side={THREE.DoubleSide} />
-      </mesh>
-      <line geometry={outline}>
-        <lineBasicMaterial color="#0b3d22" />
-      </line>
-    </>
   )
 }
 
@@ -102,13 +118,13 @@ export default function TwinPage() {
   const navigate = useNavigate()
   const [farm, setFarm] = useState(null)
   const [message, setMessage] = useState('Loading...')
+  const [ndviLatest, setNdviLatest] = useState(null)
 
   useEffect(() => {
     async function load() {
+      const headers = { Authorization: `Bearer ${localStorage.getItem('token')}` }
       try {
-        const response = await fetch(`/api/farms/${farmId}`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-        })
+        const response = await fetch(`/api/farms/${farmId}`, { headers })
         if (response.status === 401) {
           localStorage.removeItem('token')
           navigate('/login')
@@ -123,6 +139,16 @@ export default function TwinPage() {
           (m) => [parseFloat(m[1]), parseFloat(m[2])],
         )
         setFarm({ ...data, corners })
+
+        try {
+          const r = await fetch(`/api/farms/${farmId}/ndvi`, { headers })
+          if (r.ok) {
+            const list = await r.json()
+            if (list.length > 0) setNdviLatest(list[list.length - 1])
+          }
+        } catch {
+          // NDVI is optional; the twin still renders without it
+        }
         setMessage('')
       } catch {
         setMessage('Cannot reach the server. Is Java running?')
@@ -146,7 +172,9 @@ export default function TwinPage() {
       </header>
 
       <main className="mx-auto max-w-4xl p-6">
-        <h2 className="mb-1 text-2xl font-bold text-leaf-900">3D digital twin{farm ? `: ${farm.name}` : ''}</h2>
+        <h2 className="mb-1 text-2xl font-bold text-leaf-900">
+          3D digital twin{farm ? `: ${farm.name}` : ''}
+        </h2>
         <p className="mb-4 text-sm text-soil-600">
           Drag to rotate, scroll to zoom, right-drag to pan. Shape drawn to scale from your saved boundary.
         </p>
@@ -163,16 +191,26 @@ export default function TwinPage() {
                   <meshStandardMaterial color="#8a5a3b" />
                 </mesh>
                 <FarmShape points={local.points} />
-                                <Plants points={local.points} />
+                <Plants points={local.points} ndvi={ndviLatest ? Number(ndviLatest.ndviMean) : null} />
                 <OrbitControls maxPolarAngle={Math.PI / 2.1} />
               </Canvas>
             </div>
-            <p className="mt-2 text-xs text-soil-600">
-              Farm area {Number(farm.areaHectares).toFixed(2)} ha · about {local.size.toFixed(0)} m across.
-              This is a visualization of stored data, not a surveyed model.
+
+            <p className="mt-2 text-sm text-soil-800">
+              {ndviLatest
+                ? `Plant colour = NDVI ${Number(ndviLatest.ndviMean).toFixed(2)}, observed ${ndviLatest.observationDate} (latest clear satellite pass, not live). Whole-farm average, so every plant has the same colour.`
+                : 'No NDVI stored yet, so plants use a neutral green. Refresh NDVI on the farm page.'}
             </p>
-                        <p className="text-xs text-soil-600">
-              Real plant count would be far higher (wheat rows ~20 cm apart). Cones are a sample of at most 4000 markers.
+            <p className="text-xs text-soil-600">
+              Scale (approximate, depends on crop and stage): brown ≤0.2, yellow 0.4, light green 0.6, dark green ≥0.8.
+            </p>
+            <p className="text-xs text-soil-600">
+              Farm area {Number(farm.areaHectares).toFixed(2)} ha · about {local.size.toFixed(0)} m across.
+              Visualization of stored data, not a surveyed model.
+            </p>
+            <p className="text-xs text-soil-600">
+              Real plant count would be far higher (wheat rows ~20 cm apart). Cones are a sample of at most
+              4000 markers.
             </p>
           </>
         )}
