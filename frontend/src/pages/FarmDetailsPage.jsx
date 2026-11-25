@@ -127,6 +127,28 @@ export default function FarmDetailsPage() {
     loadNdvi()
   }, [loadCrop, loadWeather, loadNdvi])
 
+    async function loadNdviHistory() {
+    setNdviBusy(true)
+    setNdviMessage('Reading several satellite passes... this can take up to 3 minutes.')
+    try {
+      const token = localStorage.getItem('token')
+      const response = await fetch(`/api/farms/${farmId}/ndvi/backfill`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await response.json()
+      if (response.ok) {
+        setNdviMessage(`Loaded ${data.stored} observations.`)
+        loadNdvi()
+      } else {
+        setNdviMessage(data.error || 'Satellite data is unavailable right now.')
+      }
+    } catch {
+      setNdviMessage('Cannot reach the server.')
+    }
+    setNdviBusy(false)
+  }
+
   async function handleSave(event) {
     event.preventDefault()
     setMessage('Saving...')
@@ -287,6 +309,15 @@ export default function FarmDetailsPage() {
         >
           {ndviBusy ? 'Reading satellite...' : 'Refresh from satellite'}
         </button>
+
+                     <button
+       onClick={loadNdviHistory}
+       disabled={ndviBusy}
+       className="ml-3 rounded bg-wheat-500 px-4 py-2 text-sm font-semibold text-soil-800 hover:bg-wheat-400 disabled:opacity-50"
+     >
+       Load history
+     </button>
+
         {ndviMessage && <p className="mt-2 text-sm text-soil-600">{ndviMessage}</p>}
 
         <h2 className="mb-3 mt-8 text-2xl font-bold text-leaf-900">Weather</h2>
