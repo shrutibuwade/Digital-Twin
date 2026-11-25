@@ -128,3 +128,70 @@ def farm_ndvi(corners):
 
     return {"status": "no_clear_observation",
             "note": f"No usable clear Sentinel-2 observation in the last {LOOKBACK_DAYS} days."}
+
+HISTORY_MAX_SCENES = 12
+
+
+def _observation_from_item(item, geom):
+    """NDVI summary for one scene, or None if no usable pixels."""
+    red, nir, scl, inside = _read_farm_arrays(item, geom)
+    ndvi, total_px, used_px = ndvi_from_arrays(
+        red, nir, scl, inside,
+        band_scale_offset(item, "red"), band_scale_offset(item, "nir"))
+    if used_px == 0:
+        return None
+    return {
+        "status": "ok",
+        "source": "Sentinel-2 L2A (ESA), via Element 84 Earth Search",
+        "sceneId": item.id,
+        "observationDate": str(item.datetime.date()),
+        "sceneCloudPercent": round(item.properties.get("eo:cloud_cover", 0), 2),
+        "pixelsInFarm": total_px,
+        "pixelsUsed": used_px,
+        "ndviMean": round(float(ndvi.mean()), 4),
+        "ndviMin": round(float(ndvi.min()), 4),
+        "ndviMax": round(float(ndvi.max()), 4),
+        "ndviStd": round(float(ndvi.std()), 4),
+        "lowPixelWarning": used_px < 30,
+    }
+
+
+def farm_ndvi_history(corners, days=60):
+    """One observation per clear scene over the last `days` days, newest first.
+
+    Two tiles often cover the same date, so we keep one result per date.
+    """
+    geom = corners_to_geojson(corners)
+    lons = [c[1] for c in corners]
+    lats = [c[0] for c in corners]
+    bbox = (min(lons), min(lats), max(lons), max(lats))
+
+    end = date.today()
+    start = end - timedelta(days=days)
+    client = Client.open(STAC_URL)
+    search = client.search(
+        collections=["sentinel-2-l2a"],
+        bbox=bbox,
+        datetime=f"{start}/{end}",
+        query={"eo:cloud_cover": {"lt": MAX_SCENE_CLOUD}},
+        sortby=[{"field": "properties.datetime", "direction": "desc"}],
+        max_items=HISTORY_MAX_SCENES * 2,
+    )
+
+    seen_dates = set()
+    observations = []
+    for item in search.items():
+        day = str(item.datetime.date())
+        if day in seen_dates:
+            continue
+        try:
+            obs = _observation_from_item(item, geom)
+        except Exception:
+            continue  # skip a scene that cannot be read, keep the others
+        if obs is None:
+            continue
+        seen_dates.add(day)
+        observations.append(obs)
+        if len(observations) >= HISTORY_MAX_SCENES:
+            break
+    return observations
