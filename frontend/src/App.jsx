@@ -6,6 +6,7 @@ import FarmDetailsPage from './pages/FarmDetailsPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import SimulationPage from './pages/SimulationPage'
+import TwinPage from './pages/TwinPage'
 
 function guarded(page) {
   return <ProtectedRoute>{page}</ProtectedRoute>
@@ -20,6 +21,7 @@ export default function App() {
         <Route path="/dashboard" element={guarded(<DashboardPage />)} />
         <Route path="/farms/new" element={guarded(<AddFarmPage />)} />
         <Route path="/farms/:farmId/simulate" element={guarded(<SimulationPage />)} />
+        <Route path="/farms/:farmId/twin" element={guarded(<TwinPage />)} />
         <Route path="/farms/:farmId" element={guarded(<FarmDetailsPage />)} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
