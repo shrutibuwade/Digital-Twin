@@ -195,3 +195,71 @@ def farm_ndvi_history(corners, days=60):
         if len(observations) >= HISTORY_MAX_SCENES:
             break
     return observations
+GRID_CELLS = 6
+
+
+def bin_to_grid(values, usable, cells=GRID_CELLS):
+    """Average per-pixel NDVI into a cells x cells grid (pure function, testable).
+
+    values: 2D array of per-pixel NDVI. usable: 2D bool array, True where the
+    pixel is inside the farm and clear. Returns a list of rows (north to south,
+    west to east); a cell with no usable pixels is None.
+    """
+    rows, cols = values.shape
+    grid = []
+    for r in range(cells):
+        r0, r1 = (r * rows) // cells, ((r + 1) * rows) // cells
+        row = []
+        for c in range(cells):
+            c0, c1 = (c * cols) // cells, ((c + 1) * cols) // cells
+            block_ok = usable[r0:r1, c0:c1]
+            if block_ok.size == 0 or not block_ok.any():
+                row.append(None)
+            else:
+                row.append(round(float(values[r0:r1, c0:c1][block_ok].mean()), 4))
+        grid.append(row)
+    return grid
+
+
+def farm_ndvi_grid(corners):
+    """Latest clear observation as a coarse NDVI grid over the farm's bounding box."""
+    geom = corners_to_geojson(corners)
+    lons = [c[1] for c in corners]
+    lats = [c[0] for c in corners]
+    bbox = (min(lons), min(lats), max(lons), max(lats))
+
+    end = date.today()
+    start = end - timedelta(days=LOOKBACK_DAYS)
+    client = Client.open(STAC_URL)
+    search = client.search(
+        collections=["sentinel-2-l2a"],
+        bbox=bbox,
+        datetime=f"{start}/{end}",
+        query={"eo:cloud_cover": {"lt": MAX_SCENE_CLOUD}},
+        sortby=[{"field": "properties.datetime", "direction": "desc"}],
+        max_items=CANDIDATE_SCENES,
+    )
+
+    for item in search.items():
+        red, nir, scl, inside = _read_farm_arrays(item, geom)
+        red_so = band_scale_offset(item, "red")
+        nir_so = band_scale_offset(item, "nir")
+        red_r = red * red_so[0] + red_so[1]
+        nir_r = nir * nir_so[0] + nir_so[1]
+        denominator = nir_r + red_r
+        usable = (inside & np.isin(scl, VALID_SCL_CLASSES)
+                  & (red > 0) & (nir > 0) & (denominator > 0))
+        if not usable.any():
+            continue
+        values = np.zeros(red.shape)
+        values[usable] = (nir_r[usable] - red_r[usable]) / denominator[usable]
+        return {
+            "status": "ok",
+            "observationDate": str(item.datetime.date()),
+            "sceneId": item.id,
+            "cells": GRID_CELLS,
+            "grid": bin_to_grid(values, usable),
+            "orientation": "rows run north to south, columns west to east, over the farm bounding box",
+            "pixelsUsed": int(usable.sum()),
+        }
+    return {"status": "no_clear_observation"}

@@ -49,3 +49,16 @@ def test_polygon_is_closed_and_lon_lat_order():
     ring = geo["coordinates"][0]
     assert ring[0] == ring[-1]
     assert ring[0] == [78.0, 21.0]
+
+
+
+from app.ndvi.sentinel import bin_to_grid
+
+
+def test_grid_averages_and_marks_empty_cells():
+    values = np.array([[0.2, 0.4], [0.6, 0.8]])
+    usable = np.array([[True, True], [True, False]])
+    grid = bin_to_grid(values, usable, cells=2)
+    assert grid[0][0] == pytest.approx(0.2)
+    assert grid[1][0] == pytest.approx(0.6)
+    assert grid[1][1] is None
