@@ -29,3 +29,7 @@ def test_ndvi_farm_rejects_bad_latitude():
 def test_ndvi_history_rejects_too_few_corners():
     response = client.post("/ndvi/farm/history", json={"corners": [[21.0, 78.0]]})
     assert response.status_code == 422
+
+def test_ndvi_grid_rejects_too_few_corners():
+    response = client.post("/ndvi/farm/grid", json={"corners": [[21.0, 78.0]]})
+    assert response.status_code == 422
