@@ -219,7 +219,7 @@ export default function TwinPage() {
     <div className="min-h-screen">
       <header className="flex items-center justify-between bg-leaf-700 px-6 py-4 text-white shadow">
         <h1 className="text-2xl font-bold">
-          Krishi<span className="text-wheat-400">Mitra</span>
+          digital-<span className="text-wheat-400">twin</span>
         </h1>
         <Link to={`/farms/${farmId}`} className="text-sm text-leaf-100 underline">
           Back to farm
