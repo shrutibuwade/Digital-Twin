@@ -131,9 +131,13 @@ export default function DashboardPage() {
           </h1>
           <div className="flex items-center gap-3">
             <span className="hidden text-sm text-leaf-100 sm:inline">{email}</span>
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-wheat-500 font-bold text-soil-800">
+            <Link
+              to="/profile"
+              title="My profile"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-wheat-500 font-bold text-soil-800 hover:bg-wheat-400"
+            >
               {initial}
-            </span>
+            </Link>
             <button
               onClick={handleLogout}
               className="rounded-lg border border-white/40 px-3 py-1.5 text-sm font-semibold hover:bg-white/10"
